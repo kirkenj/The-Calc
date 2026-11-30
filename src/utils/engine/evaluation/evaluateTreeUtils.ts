@@ -11,8 +11,7 @@ export const evaluateNode = (
     calculateBracketCallback: (
       bracket: BracketInfo,
       context: CalculationContext
-    ) => Result<ValueToken<number>>,
-    onNodeEvaluated?: (result: NodeCalculationResult) => void
+    ) => Result<ValueToken<number>>
 ): Result<NodeCalculationResult> => {
     const node = tree.get(nodeName)
     if (!node) {
@@ -25,7 +24,7 @@ export const evaluateNode = (
         do {
             const childName = childIterator.GetValue()
             const nodeCalculationResult = evaluateNode(
-                tree, childName, calculateBracketCallback, onNodeEvaluated
+                tree, childName, calculateBracketCallback
             )
             if (!nodeCalculationResult.Success) {
                 return nodeCalculationResult
@@ -40,14 +39,15 @@ export const evaluateNode = (
         return calculationResult
     }
 
+    // The live bracket itself carries the result; no parallel snapshot needed.
+    node.result = calculationResult.Result.value
+
     const valueToReturn: NodeCalculationResult = {
         name: nodeName,
         content: node.content,
         map: context,
         result: calculationResult.Result
     }
-
-    onNodeEvaluated?.(valueToReturn)
 
     return Result.Success(valueToReturn)
 }

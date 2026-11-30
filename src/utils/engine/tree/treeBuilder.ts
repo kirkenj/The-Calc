@@ -1,5 +1,5 @@
 import { Result } from "../core/Result"
-import type { ErrorSpan } from "../core/Result"
+import type { SourceSpan } from "../core/Result"
 import { type Token, type ValueToken } from "../core/Token"
 import { type TokenType } from "../core/TokenType"
 import { type StringCollectionDelegate } from "../parsing/models/StringCollectionDelegate"
@@ -12,7 +12,7 @@ import { tokenTypes } from "../parsing/tokenTypes/TokenTypes"
 import { isMathConstant } from "../constants/MathConstants"
 import { defaultDefinedNames, getDefaultOperatorsAccordingToPriorities } from "../constants/operatorsAccordingToPriorities"
 import { findNotIgnoredOperandToLeft, isNotIgnoredToken } from "../evaluation/iteratorUtils"
-import { friendlyErrors, spanAt, spanForToken, tokenLabel } from "../errors/FriendlyErrors"
+import { friendlyErrors, spanAt, tokenLabel } from "../errors/FriendlyErrors"
 import type { DoubleLinkedListClass } from "../collections/DoubleLinkedListClass"
 
 const operatorsPriorityMap = new Map<string, number>();
@@ -64,7 +64,7 @@ const isOperandToken = (token: Token): boolean => {
   }
 
   const wordCheck = tokenTypes.WordTokenType.isInstance(token)
-  return wordCheck.success && token.sourceSymbol !== undefined
+  return wordCheck.success && aliasNamePattern.test(wordCheck.result.value)
 }
 
 const addOperatorIterator = (bracket: BracketInfoModel, priority: number): void => {
@@ -110,7 +110,9 @@ export function parseTree(
   eqMap.set(entryPointName, initialBracket)
 
   const treeBuildingError: TreeBuildingError = { error: null }
-  const onTokenParsed = createOnTokenParsedDelegate(stack, eqMap, nameGenerator, builderTriggers, treeBuildingError)
+  const onTokenParsed = createOnTokenParsedDelegate(
+    stack, eqMap, nameGenerator, builderTriggers, treeBuildingError, equation
+  )
 
   const parseTokensResult = parseEquationCallback(equation, onTokenParsed, tokenTypesToParse, stringCollectionDelegate)
   if (!parseTokensResult.Success) {
@@ -138,10 +140,11 @@ function createOnTokenParsedDelegate(
   eqMap: Map<string, BracketInfoModel>,
   nameGenerationCallback: () => string,
   builderTriggers: TreeBuilderTriggerTypes,
-  errorContainer: TreeBuildingError
+  errorContainer: TreeBuildingError,
+  source: string
 ): (arg: Token) => void {
 
-  const fail = (message: string, span?: ErrorSpan): void => {
+  const fail = (message: string, span?: SourceSpan): void => {
     errorContainer.error = message
     errorContainer.span = span
   }
@@ -157,7 +160,7 @@ function createOnTokenParsedDelegate(
 
     const wordCheck = tokenTypes.WordTokenType.isInstance(token)
     if (wordCheck.success && !isKnownWord(wordCheck.result.value)) {
-      fail(friendlyErrors.unknownWord(wordCheck.result.value), spanForToken(wordCheck.result))
+      fail(friendlyErrors.unknownWord(wordCheck.result.value), wordCheck.result.span)
       return
     }
 
@@ -168,8 +171,8 @@ function createOnTokenParsedDelegate(
       const previousToken = previousNotIgnoredToken(topBracket.content)
       if (previousToken && isOperandToken(previousToken)) {
         fail(
-          friendlyErrors.missingOperator(tokenLabel(previousToken), tokenLabel(token)),
-          spanForToken(token)
+          friendlyErrors.missingOperator(tokenLabel(previousToken, source), tokenLabel(token, source)),
+          token.span
         )
         return
       }
@@ -177,18 +180,17 @@ function createOnTokenParsedDelegate(
       const newStackName = nameGenerationCallback()
       const newBracket = BracketInfo.createBracketInfo(
         newStackName,
-        token.initStringIndex,
-        token.initStringIndex,
+        token.span.start,
+        token.span.start,
         stack.length
       )
 
       eqMap.set(newStackName, newBracket)
 
       const aliasToken: ValueToken<string> = {
-        ...token,
-        fromString: newStackName,
-        sourceSymbol: token.fromString,
         type: builderTriggers.TypeUsedForAliases,
+        // Keep the span on the opening "(" so errors highlight the original bracket.
+        span: { start: token.span.start, length: token.span.length },
         value: newStackName
       }
 
@@ -204,7 +206,7 @@ function createOnTokenParsedDelegate(
 
     if (isClosedBracket) {
       if (stack.length <= 1) {
-        fail(friendlyErrors.extraClosingBracket(), spanForToken(token))
+        fail(friendlyErrors.extraClosingBracket(), token.span)
         return
       }
 
@@ -215,12 +217,12 @@ function createOnTokenParsedDelegate(
             friendlyErrors.emptyBrackets(),
             spanAt(
               closedBracket.startIndex,
-              token.initStringIndex + token.fromString.length - closedBracket.startIndex
+              token.span.start + token.span.length - closedBracket.startIndex
             )
           )
           return
         }
-        closedBracket.endIndex = token.initStringIndex
+        closedBracket.endIndex = token.span.start
       }
       return
     }
@@ -261,8 +263,7 @@ function createOnTokenParsedDelegate(
       if (isUnary) {
         const unaryToken: ValueToken<string> = {
           type: tokenTypes.WordTokenType,
-          initStringIndex: token.initStringIndex,
-          fromString: token.fromString,
+          span: { start: token.span.start, length: token.span.length },
           value: "unary-"
         }
         tokenToPush = unaryToken
@@ -279,8 +280,10 @@ function createOnTokenParsedDelegate(
 
       if (needsOperator) {
         fail(
-          friendlyErrors.missingOperator(tokenLabel(previousToken), tokenLabel(tokenToPush)),
-          spanForToken(tokenToPush)
+          friendlyErrors.missingOperator(
+            tokenLabel(previousToken, source), tokenLabel(tokenToPush, source)
+          ),
+          tokenToPush.span
         )
         return
       }

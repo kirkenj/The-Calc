@@ -1,15 +1,34 @@
 import type { Token } from '../core/Token'
-import type { ErrorSpan } from '../core/Result'
+import type { SourceSpan } from '../core/Result'
+import { tokenTypes } from '../parsing/tokenTypes/TokenTypes'
 
 /** All user-facing failures use the same plain-English voice and source spans. */
-export const spanForToken = (token: Token): ErrorSpan => ({
-  start: token.initStringIndex,
-  length: (token.sourceSymbol ?? token.fromString).length
-})
+export const spanAt = (start: number, length = 1): SourceSpan => ({ start, length })
 
-export const spanAt = (start: number, length = 1): ErrorSpan => ({ start, length })
+/** Original characters covered by a token, including aliases anchored at "(". */
+export const tokenSourceText = (token: Token, source: string): string =>
+  source.slice(token.span.start, token.span.start + token.span.length)
 
-export const tokenLabel = (token: Token): string => token.sourceSymbol ?? token.fromString
+/** Text shown inside an error message; collapsed numbers report their value. */
+export const tokenLabel = (token: Token, source: string): string => {
+  const numberCheck = tokenTypes.NumberTokenType.isInstance(token)
+  return numberCheck.success ? String(numberCheck.result.value) : tokenSourceText(token, source)
+}
+
+/** Text shown when rendering a live expression; aliases keep their generated name. */
+export const renderToken = (token: Token, source: string): string => {
+  const numberCheck = tokenTypes.NumberTokenType.isInstance(token)
+  if (numberCheck.success) {
+    return String(numberCheck.result.value)
+  }
+
+  const wordCheck = tokenTypes.WordTokenType.isInstance(token)
+  if (wordCheck.success && wordCheck.result.value !== 'unary-') {
+    return wordCheck.result.value
+  }
+
+  return tokenSourceText(token, source)
+}
 
 const quote = (value: string): string => `"${value}"`
 

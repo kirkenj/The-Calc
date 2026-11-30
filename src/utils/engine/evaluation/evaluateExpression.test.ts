@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { evaluateExpression, evaluateExpressionWithSteps } from '../../index'
+import { evaluateExpression } from '../../index'
 import { DoubleLinkedListClass } from '../collections/DoubleLinkedListClass'
 
 const expectSuccess = (equation: string, expected: number): void => {
   const result = evaluateExpression(equation)
   expect(result.Success, result.Success ? '' : result.Message).toBe(true)
   if (result.Success) {
-    expect(result.Result).toBeCloseTo(expected, 10)
+    expect(result.Result.value).toBeCloseTo(expected, 10)
   }
 }
 
@@ -33,6 +33,18 @@ const expectFailureWithSpan = (
 
 describe('evaluateExpression', () => {
   describe('basic arithmetic and priorities', () => {
+    it('returns only the value by default', () => {
+      const result = evaluateExpression('2 + 2 * 2')
+      expect(result.Success, result.Success ? '' : result.Message).toBe(true)
+      if (!result.Success) return
+
+      expect(result.Result.value).toBeCloseTo(6, 10)
+      expect(result.Result.source).toBe('2 + 2 * 2')
+      expect(result.Result.brackets.map(bracket => bracket.name)).toEqual(['@A'])
+      expect(result.Result.rawExpressions).toEqual({})
+      expect(result.Result.steps).toEqual([])
+    })
+
     it('multiplies before adding', () => {
       expectSuccess('2 + 2 * 2', 6)
     })
@@ -144,7 +156,7 @@ describe('evaluateExpression', () => {
     })
 
     it('explains constant substitution in plain English', () => {
-      const result = evaluateExpressionWithSteps('pi + 1')
+      const result = evaluateExpression('pi + 1', true)
       expect(result.Success, result.Success ? '' : result.Message).toBe(true)
       if (!result.Success) return
 
@@ -249,67 +261,76 @@ describe('evaluateExpression', () => {
   })
 })
 
-describe('evaluateExpressionWithSteps', () => {
-  it('snapshots raw bracket expressions, labels, and results before mutation', () => {
-    const result = evaluateExpressionWithSteps('2 + (3 * 4 - sin(0))')
+describe('evaluateExpression with steps', () => {
+  it('exposes the evaluated brackets with raw expressions and results', () => {
+    const result = evaluateExpression('2 + (3 * 4 - sin(0))', true)
 
     expect(result.Success, result.Success ? '' : result.Message).toBe(true)
     if (!result.Success) return
 
     expect(result.Result.value).toBeCloseTo(14, 10)
     expect(result.Result.source).toBe('2 + (3 * 4 - sin(0))')
-    expect(result.Result.treeSnapshot).toEqual([
+    expect(result.Result.brackets.map(bracket => ({
+      name: bracket.name,
+      result: bracket.result,
+      children: bracket.children.toJSON(),
+      startIndex: bracket.startIndex,
+      endIndex: bracket.endIndex,
+      depth: bracket.depth
+    }))).toEqual([
       {
-        label: 'Main (@A)', name: '@A', expression: '2 + @B', children: ['@B'],
-        result: 14, startIndex: 0, endIndex: 19, depth: 0, color: '#94a3b8'
+        name: '@A', result: 14, children: ['@B'],
+        startIndex: 0, endIndex: 19, depth: 0
       },
       {
-        label: 'Brackets (@B)', name: '@B', expression: '3 * 4 - sin@C', children: ['@C'],
-        result: 12, startIndex: 4, endIndex: 19, depth: 1, color: '#7dd3fc'
+        name: '@B', result: 12, children: ['@C'],
+        startIndex: 4, endIndex: 19, depth: 1
       },
       {
-        label: 'Brackets (@C)', name: '@C', expression: '0', children: [],
-        result: 0, startIndex: 16, endIndex: 18, depth: 2, color: '#c4b5fd'
+        name: '@C', result: 0, children: [],
+        startIndex: 16, endIndex: 18, depth: 2
       }
     ])
+    expect(result.Result.rawExpressions).toEqual({
+      '@A': '2 + @B',
+      '@B': '3 * 4 - sin@C',
+      '@C': '0'
+    })
   })
 
   it('captures accurate bracket slicing indices and depths for nested brackets', () => {
     const equation = '12 * (124 * 32 + sin(0)) + 225'
-    const result = evaluateExpressionWithSteps(equation)
+    const result = evaluateExpression(equation, true)
 
     expect(result.Success, result.Success ? '' : result.Message).toBe(true)
     if (!result.Success) return
 
     expect(result.Result.value).toBeCloseTo(47841, 10)
     expect(result.Result.source).toBe(equation)
-    expect(result.Result.treeSnapshot.map(node => ({
-      name: node.name,
-      startIndex: node.startIndex,
-      endIndex: node.endIndex,
-      depth: node.depth
+    expect(result.Result.brackets.map(bracket => ({
+      name: bracket.name,
+      startIndex: bracket.startIndex,
+      endIndex: bracket.endIndex,
+      depth: bracket.depth
     }))).toEqual([
       { name: '@A', startIndex: 0, endIndex: 29, depth: 0 },
       { name: '@B', startIndex: 5, endIndex: 23, depth: 1 },
       { name: '@C', startIndex: 20, endIndex: 22, depth: 2 }
     ])
-    expect(result.Result.treeSnapshot.map(node => node.color)).toEqual([
-      '#94a3b8', '#7dd3fc', '#c4b5fd'
-    ])
   })
 
   it('clamps auto-closed bracket bounds to the final character', () => {
-    const result = evaluateExpressionWithSteps('2 * (3 + 4')
+    const result = evaluateExpression('2 * (3 + 4', true)
 
     expect(result.Success, result.Success ? '' : result.Message).toBe(true)
     if (!result.Success) return
 
     expect(result.Result.value).toBeCloseTo(14, 10)
-    expect(result.Result.treeSnapshot.map(node => ({
-      name: node.name,
-      startIndex: node.startIndex,
-      endIndex: node.endIndex,
-      depth: node.depth
+    expect(result.Result.brackets.map(bracket => ({
+      name: bracket.name,
+      startIndex: bracket.startIndex,
+      endIndex: bracket.endIndex,
+      depth: bracket.depth
     }))).toEqual([
       { name: '@A', startIndex: 0, endIndex: 9, depth: 0 },
       { name: '@B', startIndex: 4, endIndex: 9, depth: 1 }
@@ -317,7 +338,7 @@ describe('evaluateExpressionWithSteps', () => {
   })
 
   it('traces every collapse from child brackets up to the entry node with highlight data', () => {
-    const result = evaluateExpressionWithSteps('2 + (3 * 4 - sin(0))')
+    const result = evaluateExpression('2 + (3 * 4 - sin(0))', true)
 
     expect(result.Success, result.Success ? '' : result.Message).toBe(true)
     if (!result.Success) return
@@ -411,18 +432,26 @@ describe('evaluateExpressionWithSteps', () => {
   })
 
   it('traces unary minus in plain English before the surrounding multiplication', () => {
-    const result = evaluateExpressionWithSteps('2 * -3')
+    const result = evaluateExpression('2 * -3', true)
 
     expect(result.Success, result.Success ? '' : result.Message).toBe(true)
     if (!result.Success) return
 
     expect(result.Result.value).toBeCloseTo(-6, 10)
-    expect(result.Result.treeSnapshot).toEqual([
+    expect(result.Result.brackets.map(bracket => ({
+      name: bracket.name,
+      result: bracket.result,
+      children: bracket.children.toJSON(),
+      startIndex: bracket.startIndex,
+      endIndex: bracket.endIndex,
+      depth: bracket.depth
+    }))).toEqual([
       {
-        label: 'Main (@A)', name: '@A', expression: '2 * -3', children: [], result: -6,
-        startIndex: 0, endIndex: 5, depth: 0, color: '#94a3b8'
+        name: '@A', result: -6, children: [],
+        startIndex: 0, endIndex: 5, depth: 0
       }
     ])
+    expect(result.Result.rawExpressions).toEqual({ '@A': '2 * -3' })
     expect(result.Result.steps).toEqual([
       {
         nodeName: '@A',
@@ -456,7 +485,7 @@ describe('evaluateExpressionWithSteps', () => {
   })
 
   it('provides exact before/after slices for straightforward arithmetic', () => {
-    const result = evaluateExpressionWithSteps('12 * 32 + 225')
+    const result = evaluateExpression('12 * 32 + 225', true)
 
     expect(result.Success, result.Success ? '' : result.Message).toBe(true)
     if (!result.Success) return
@@ -477,7 +506,7 @@ describe('evaluateExpressionWithSteps', () => {
   })
 
   it('returns Result.Fail for invalid expressions instead of throwing', () => {
-    const result = evaluateExpressionWithSteps('1 / 0')
+    const result = evaluateExpression('1 / 0', true)
 
     expect(result.Success).toBe(false)
     if (!result.Success) {

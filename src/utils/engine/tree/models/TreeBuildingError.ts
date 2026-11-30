@@ -1,6 +1,6 @@
-import type { ErrorSpan } from "../../core/Result";
+import type { SourceSpan } from "../../core/Result";
 
 export interface TreeBuildingError {
     error: string | null
-    span?: ErrorSpan
+    span?: SourceSpan
 }

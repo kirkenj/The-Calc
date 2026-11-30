@@ -18,6 +18,5 @@ export const getMathConstantNames = (): readonly MathConstantName[] =>
 export const createMathConstantToken = (name: MathConstantName): ValueToken<number> => ({
   type: tokenTypes.NumberTokenType,
   value: mathConstants[name],
-  initStringIndex: 0,
-  fromString: String(mathConstants[name])
+  span: { start: 0, length: String(mathConstants[name]).length }
 })

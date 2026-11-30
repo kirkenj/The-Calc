@@ -42,8 +42,10 @@ export const closedBracketTokenType: TokenType<Token> = {
 
     return Result.Success<Token>({
       type: closedBracketTokenType,
-      initStringIndex: stringCollectionResult.absoluteStartIndex,
-      fromString: stringCollectionResult.tokenString,
+      span: {
+        start: stringCollectionResult.absoluteStartIndex,
+        length: stringCollectionResult.tokenString.length
+      },
     })
   },
 

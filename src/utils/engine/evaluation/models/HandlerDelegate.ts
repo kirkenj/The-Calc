@@ -5,5 +5,6 @@ import type { PrevalidationResult } from "./PrevalidationResult";
 
 export type HandlerDelegate = (
   equation: DoubleLinkedListClass<Token>,
-  prevalidationResult: PrevalidationResult
+  prevalidationResult: PrevalidationResult,
+  source: string
 ) => Result<ValueToken<number>>

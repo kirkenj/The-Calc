@@ -11,7 +11,7 @@ import { getOperatorsForVariables, type CalculationContext } from './variableRes
 import { createMathConstantToken, getMathConstantNames } from '../constants/MathConstants';
 import type { EvaluationStepRecorder, ExpressionSlices, HighlightRange } from './models/EvaluationStep';
 import type { PrevalidationResult } from './models/PrevalidationResult';
-import { friendlyErrors, spanAt, spanForToken, tokenLabel } from '../errors/FriendlyErrors';
+import { friendlyErrors, spanAt, tokenLabel, renderToken } from '../errors/FriendlyErrors';
 
 /** Aliases resolve at priority -1; all division symbols are shown as "/" in the trace. */
 const getTraceOperation = (operatorValue: string, priority: number): string => {
@@ -22,11 +22,14 @@ const getTraceOperation = (operatorValue: string, priority: number): string => {
 }
 
 /** Walks left from a span's first token without touching the pre-indexed operator iterators. */
-const getStartOffset = (startIterator: Bidirectionalterator<Token>): number => {
+const getStartOffset = (
+  startIterator: Bidirectionalterator<Token>,
+  source: string
+): number => {
   const walker = startIterator.Clone()
   let offset = 0
   while (walker.MovePrev()) {
-    offset += walker.GetValue().fromString.length
+    offset += renderToken(walker.GetValue(), source).length
   }
   return offset
 }
@@ -90,14 +93,14 @@ const getDescription = (
 }
 
 const getCalculationResult = (
-  list: DoubleLinkedListClass<Token>
+  list: DoubleLinkedListClass<Token>,
+  source: string
 ): Result<ValueToken<number>> => {
   const iterator = list.GetIteratorAtIndex(0)
   if (!iterator) {
     return Result.Fail(friendlyErrors.emptyEquation(), spanAt(0, 0))
   }
 
-  const sourceParts: string[] = []
   const remainingTokens: Token[] = []
 
   const current: Bidirectionalterator<Token> = iterator
@@ -107,7 +110,6 @@ const getCalculationResult = (
     }
 
     const token = current.GetValue()
-    sourceParts.push(token.fromString)
     if (isNotIgnoredToken(token)) {
       remainingTokens.push(token)
     }
@@ -120,22 +122,19 @@ const getCalculationResult = (
   if (remainingTokens.length > 1) {
     const [leftToken, rightToken] = remainingTokens
     return Result.Fail(
-      friendlyErrors.missingOperator(tokenLabel(leftToken), tokenLabel(rightToken)),
-      spanForToken(rightToken)
+      friendlyErrors.missingOperator(tokenLabel(leftToken, source), tokenLabel(rightToken, source)),
+      rightToken.span
     )
   }
 
   const remainingToken = remainingTokens[0]
   const numberCheck = tokenTypes.NumberTokenType.isInstance(remainingToken)
   if (!numberCheck.success) {
-    const symbol = getOperatorValue(remainingToken) ?? tokenLabel(remainingToken)
-    return Result.Fail(friendlyErrors.unknownSymbol(symbol), spanForToken(remainingToken))
+    const symbol = getOperatorValue(remainingToken) ?? tokenLabel(remainingToken, source)
+    return Result.Fail(friendlyErrors.unknownSymbol(symbol), remainingToken.span)
   }
 
-  return Result.Success({
-    ...numberCheck.result,
-    fromString: sourceParts.join("")
-  })
+  return Result.Success(numberCheck.result)
 }
 
 const getConfigForPriority = (
@@ -155,7 +154,8 @@ const getConfigForPriority = (
 export const calculateBracketNode = (
   bracket: BracketInfo,
   context: CalculationContext = new Map<string, ValueToken<number>>(),
-  onStep?: EvaluationStepRecorder
+  onStep?: EvaluationStepRecorder,
+  source = ''
 ): Result<ValueToken<number>> => {
   const list = bracket.content
   const defaultConfigs = getDefaultOperatorsAccordingToPriorities()
@@ -167,7 +167,7 @@ export const calculateBracketNode = (
       evaluationContext.set(name, createMathConstantToken(name))
     }
   }
-  const variableConfig = getOperatorsForVariables(evaluationContext)
+  const variableConfig = getOperatorsForVariables(evaluationContext, source)
 
   const priorities = [...bracket.operators.keys()].sort((a, b) => a - b)
 
@@ -206,7 +206,9 @@ export const calculateBracketNode = (
           continue
         }
 
-        const validationResult = config.syntaxValidator(list, operatorIterator, isNotIgnoredToken)
+        const validationResult = config.syntaxValidator(
+          list, operatorIterator, isNotIgnoredToken, source
+        )
         if (!validationResult.Success) {
           if (config.fallIfSyntaxValidationFailed) {
             return Result.Fail(validationResult.Message, validationResult.errorSpan)
@@ -216,21 +218,24 @@ export const calculateBracketNode = (
 
         const replacedFragment = collectRangeString(
           validationResult.Result.operationStartIterator,
-          validationResult.Result.operationLength
+          validationResult.Result.operationLength,
+          source
         )
-        const expressionBefore = readExpression(list)
-        const beforeStartOffset = getStartOffset(validationResult.Result.operationStartIterator)
+        const expressionBefore = readExpression(list, source)
+        const beforeStartOffset = getStartOffset(
+          validationResult.Result.operationStartIterator, source
+        )
         const beforeLength = replacedFragment.length
         const argumentValues = getArgumentValues(validationResult.Result)
         const operation = getTraceOperation(operatorValue, priority)
 
-        const operationResult = handler(list, validationResult.Result)
+        const operationResult = handler(list, validationResult.Result, source)
         if (!operationResult.Success) {
           return operationResult
         }
 
         const replacement = String(operationResult.Result.value)
-        const expressionAfter = readExpression(list)
+        const expressionAfter = readExpression(list, source)
         const afterHighlightRange: HighlightRange = {
           start: beforeStartOffset,
           length: replacement.length
@@ -256,5 +261,5 @@ export const calculateBracketNode = (
     }
   }
 
-  return getCalculationResult(list)
+  return getCalculationResult(list, source)
 }

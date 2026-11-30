@@ -15,6 +15,8 @@ export interface BracketInfo {
   readonly children: DoubleLinkedListClass<string>,
   readonly content: DoubleLinkedListClass<Token>,
   readonly operators: Map<number, Bidirectionalterator<Token>[]>, // Priority -> Iterators
+  /** Computed value, assigned when this bracket is evaluated. */
+  result?: number,
 }
 
 
@@ -32,7 +34,7 @@ export const BracketInfo = {
       name: name,
       children: new DoubleLinkedListClass<string>(),
       content: new DoubleLinkedListClass<Token>(),
-      operators: new Map<number, Bidirectionalterator<Token>[]>(),
+      operators: new Map<number, Bidirectionalterator<Token>[]>()
     }
   }
 }

@@ -16,10 +16,10 @@ Equation string
   → treeBuilder                 Map<string, BracketInfo>   (bracket tree + alias map)
   → evaluateNode                recursive child-first evaluation
   → calculateBracketNode        priority-indexed, in-place collapses
-  → Result<number>              or a friendly error with a source span
+  → Result<DetailedEvaluationResult>   (value, plus trace when requested)
 ```
 
-The public API lives in `src/utils/index.ts`; the engine is grouped under `src/utils/engine/` (`parsing/`, `tree/`, `evaluation/`, `collections/`).
+The public API lives in `src/utils/index.ts`; the engine is grouped under `src/utils/engine/` (`parsing/`, `tree/`, `evaluation/`, `collections/`). Tokens carry one `span: SourceSpan` (`{ start, length }`) pointing into the original expression; display text, error highlights, and trace slices are derived from that span plus the source string. The single `evaluateExpression(equation, withSteps?)` entry point performs one parse-and-evaluate pass; `withSteps: true` adds the bracket tree and collapse trace.
 
 ### Custom doubly linked list and iterators
 
@@ -64,7 +64,7 @@ This is linear token visitation per priority pass rather than the repeated `O(n�
 - In the parent's token stream a bracket is replaced by an alias token such as `@B`; those aliases are pre-indexed at priority `-1`. Child nodes are evaluated first by `evaluateNode()`, and their results are passed down as a context map that is resolved by `variableResolver.ts`.
 - Missing closing parentheses are forgiven and clamped to the final character; extra closing brackets, empty brackets, and missing operators are reported as friendly errors with source spans.
 
-`evaluateExpressionWithSteps()` snapshots raw bracket expressions, depths, bounds, children, and colors **before** in-place mutation, then records every alias/operator collapse as an `EvaluationStep` with `before`/`after` slices. This is what powers the trace UI.
+`evaluateExpression(equation, true)` records every alias/operator collapse as an `EvaluationStep` with `before`/`after` slices and captures `rawExpressions` — each bracket's token text before in-place mutation — keyed by bracket name. Without `withSteps`, both `rawExpressions` and `steps` are empty. The UI owns the color palette and renders this debug detail only while the Explain Steps drawer is open.
 
 ---
 
@@ -110,17 +110,19 @@ npm run preview     # serve the production build
 ### Library-style usage
 
 ```ts
-import { evaluateExpression, evaluateExpressionWithSteps } from './src/utils'
+import { evaluateExpression } from './src/utils'
 
 const result = evaluateExpression('2^3^2 + sqrt(16)')
 if (result.Success) {
-  console.log(result.Result) // 528
+  console.log(result.Result.value) // 528
+  // brackets describe the evaluated tree; steps stays empty without withSteps.
 } else {
   console.error(result.Message, result.errorSpan)
 }
 
-const traced = evaluateExpressionWithSteps('2 + (3 * 4 - sin(0))')
-// traced.Result.treeSnapshot  -> bracket nodes (@A, @B, @C) with depths/colors
+const traced = evaluateExpression('2 + (3 * 4 - sin(0))', true)
+// traced.Result.brackets      -> BracketInfo nodes (@A, @B, @C) with results
+// traced.Result.rawExpressions -> { '@A': '2 + @B', '@B': '3 * 4 - sin@C', '@C': '0' }
 // traced.Result.steps         -> every alias and operator collapse
 ```
 

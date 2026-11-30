@@ -4,7 +4,7 @@ import type { Token, ValueToken } from "../core/Token"
 import type { PrevalidationResult } from "./models/PrevalidationResult"
 import type { OperationHandlerDelegate } from "./models/OperationHandlerDelegate"
 import type { DoubleLinkedListClass } from "../collections/DoubleLinkedListClass"
-import { friendlyErrors, spanForToken } from "../errors/FriendlyErrors"
+import { friendlyErrors } from "../errors/FriendlyErrors"
 
 const operatorsTokenTypes = [tokenTypes.WordTokenType, tokenTypes.SpecSymbolTokenType]
 
@@ -31,7 +31,7 @@ const getArgumentValue = (
   const argumentToken = argumentIterator.GetValue()
   const numberCheck = tokenTypes.NumberTokenType.isInstance(argumentToken)
   if (!numberCheck.success) {
-    return Result.Fail(friendlyErrors.expectedNumber(), spanForToken(argumentToken))
+    return Result.Fail(friendlyErrors.expectedNumber(), argumentToken.span)
   }
 
   return Result.Success(numberCheck.result.value)
@@ -47,15 +47,30 @@ const collapse = (
     return Result.Fail(friendlyErrors.unusableOperation())
   }
 
+  const startToken = startIterator.GetValue()
   if (!Number.isFinite(calculationResult)) {
-    return Result.Fail(friendlyErrors.nonFinite(), spanForToken(startIterator.GetValue()))
+    return Result.Fail(friendlyErrors.nonFinite(), startToken.span)
   }
 
+  // The replacement covers every consumed token, from the left operand's
+  // source start through the end of the last token in the operation range.
+  const endIterator = startIterator.Clone()
+  let endToken = startToken
+  for (let i = 1; i < prevalidationResult.operationLength; i++) {
+    if (!endIterator.MoveNext() || endIterator.IsDeleted()) {
+      break
+    }
+    endToken = endIterator.GetValue()
+  }
+
+  const leftStart = startToken.span.start
   const resultToken: ValueToken<number> = {
     type: tokenTypes.NumberTokenType,
     value: calculationResult,
-    initStringIndex: startIterator.GetValue().initStringIndex,
-    fromString: String(calculationResult)
+    span: {
+      start: leftStart,
+      length: endToken.span.start + endToken.span.length - leftStart
+    }
   }
 
   list.spliceByIterator(
@@ -125,7 +140,7 @@ export const handleValidatedUnarOperation = (
   if (!valueResult.Success) {
     const argumentIterator = prevalidationResult.argumentIterators[0]
     const span = argumentIterator && !argumentIterator.IsDeleted()
-      ? spanForToken(argumentIterator.GetValue())
+      ? argumentIterator.GetValue().span
       : undefined
     return Result.Fail(valueResult.Message, valueResult.errorSpan ?? span)
   }
@@ -143,7 +158,7 @@ export const handleDivisionOperation: OperationHandlerDelegate = (list, prevalid
   if (divisorResult.Result === 0) {
     const divisorIterator = prevalidationResult.argumentIterators[1]
     const span = divisorIterator && !divisorIterator.IsDeleted()
-      ? spanForToken(divisorIterator.GetValue())
+      ? divisorIterator.GetValue().span
       : undefined
     return Result.Fail(friendlyErrors.divideByZero(), span)
   }

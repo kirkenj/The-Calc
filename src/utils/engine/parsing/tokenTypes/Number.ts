@@ -49,8 +49,10 @@ export const numberTokenType: TokenType<ValueToken<number>> = {
 
     return Result.Success({
       type: numberTokenType,
-      initStringIndex: stringCollectionResult.absoluteStartIndex,
-      fromString: stringCollectionResult.tokenString,
+      span: {
+        start: stringCollectionResult.absoluteStartIndex,
+        length: stringCollectionResult.tokenString.length
+      },
       value: number
     })
   },

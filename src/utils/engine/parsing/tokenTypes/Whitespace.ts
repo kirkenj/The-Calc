@@ -44,8 +44,10 @@ export const whiteSpaceTokenType: TokenType<Token> = {
 
     return Result.Success({
       type: whiteSpaceTokenType,
-      initStringIndex: stringCollectionResult.absoluteStartIndex,
-      fromString: stringCollectionResult.tokenString,
+      span: {
+        start: stringCollectionResult.absoluteStartIndex,
+        length: stringCollectionResult.tokenString.length
+      },
     })
   },
 

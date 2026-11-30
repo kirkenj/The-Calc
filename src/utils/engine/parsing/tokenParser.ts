@@ -46,7 +46,7 @@ export const parseTokens: EquationTokenParserDelegate = (
 
     tokens.push(parsedToken)
 
-    i += parsedToken.fromString.length
+    i = parsedToken.span.start + parsedToken.span.length
   }
 
   return Result.Success(tokens)

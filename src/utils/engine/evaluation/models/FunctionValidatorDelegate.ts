@@ -6,5 +6,6 @@ import type { Result } from "../../core/Result";
 export type FunctionValidatorDelegate = (
   equation: DoubleLinkedListClass<Token>,
   operatorIterator: Bidirectionalterator<Token>,
-  notIgnoredTokenCheckCallback: (token: Token) => boolean
+  notIgnoredTokenCheckCallback: (token: Token) => boolean,
+  source: string
 ) => Result<PrevalidationResult>

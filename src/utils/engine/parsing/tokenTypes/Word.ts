@@ -43,8 +43,10 @@ export const wordTokenType: TokenType<ValueToken<string>> = {
 
     return Result.Success({
       type: wordTokenType,
-      initStringIndex: stringCollectionResult.absoluteStartIndex,
-      fromString: stringCollectionResult.tokenString,
+      span: {
+        start: stringCollectionResult.absoluteStartIndex,
+        length: stringCollectionResult.tokenString.length
+      },
       value: stringCollectionResult.tokenString
     })
   },

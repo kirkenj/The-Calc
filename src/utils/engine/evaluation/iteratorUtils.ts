@@ -1,6 +1,7 @@
 import { tokenTypes } from "../parsing/tokenTypes/TokenTypes"
 import type { Bidirectionalterator, DoubleLinkedListClass } from "../collections/DoubleLinkedListClass"
 import type { Token } from "../core/Token"
+import { renderToken } from "../errors/FriendlyErrors"
 
 /** Brackets are removed by the tree builder; whitespace is never an operand. */
 const isIgnoredToken = (token: Token): boolean =>
@@ -54,10 +55,11 @@ export const findNotIgnoredOperandToLeft = (
   check: (token: Token) => boolean = isNotIgnoredToken
 ): OperandSearchResult | null => walk(operatorIterator, "left", check)
 
-/** Reads the source string of a local operation span before it is collapsed. */
+/** Reads the rendered text of a local operation span before it is collapsed. */
 export const collectRangeString = (
   startIterator: Bidirectionalterator<Token>,
-  operationLength: number
+  operationLength: number,
+  source: string
 ): string => {
   if (startIterator.IsDeleted()) {
     return ""
@@ -70,7 +72,7 @@ export const collectRangeString = (
     if (walker.IsDeleted()) {
       break
     }
-    parts.push(walker.GetValue().fromString)
+    parts.push(renderToken(walker.GetValue(), source))
     if (i < operationLength - 1) {
       walker.MoveNext()
     }
@@ -79,8 +81,8 @@ export const collectRangeString = (
   return parts.join("")
 }
 
-/** Joins the fromString of every live node, i.e. the bracket's current expression. */
-export const readExpression = (list: DoubleLinkedListClass<Token>): string => {
+/** Joins the rendered text of every live node, i.e. the bracket's current expression. */
+export const readExpression = (list: DoubleLinkedListClass<Token>, source: string): string => {
   const iterator = list.GetIteratorAtIndex(0)
   if (!iterator) {
     return ""
@@ -89,7 +91,7 @@ export const readExpression = (list: DoubleLinkedListClass<Token>): string => {
   const parts: string[] = []
   do {
     if (!iterator.IsDeleted()) {
-      parts.push(iterator.GetValue().fromString)
+      parts.push(renderToken(iterator.GetValue(), source))
     }
   } while (iterator.MoveNext())
 

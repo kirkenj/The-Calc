@@ -2,9 +2,9 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import './App.css'
 import {
   evaluateExpression,
-  evaluateExpressionWithSteps,
+  type BracketInfo,
   type DetailedEvaluationResult,
-  type ErrorSpan
+  type SourceSpan
 } from './utils'
 
 interface CalculatorButton {
@@ -66,11 +66,30 @@ const formatResult = (value: number): string => {
   return String(Number(value.toPrecision(12)))
 }
 
+/** UI-only palette: the engine returns bracket data, never presentation colors. */
+const ROOT_COLOR = '#94a3b8'
+const ALIAS_COLORS = [
+  '#7dd3fc', '#c4b5fd', '#86efac', '#fbbf24',
+  '#fda4af', '#5eead4', '#fcd34d', '#a5b4fc',
+  '#f9a8d4', '#a3e635', '#fdba74', '#67e8f9',
+  '#d8b4fe', '#fed7aa', '#bef264', '#93c5fd'
+] as const
+
+const colorForBrackets = (brackets: readonly BracketInfo[]): Map<string, string> => {
+  const rootName = brackets.find(bracket => bracket.depth === 0)?.name
+  return new Map(brackets.map((bracket, index) => [
+    bracket.name,
+    bracket.name === rootName
+      ? ROOT_COLOR
+      : ALIAS_COLORS[(index - 1) % ALIAS_COLORS.length]
+  ]))
+}
+
 function App() {
   const [expression, setExpression] = useState('')
   const [result, setResult] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [errorSpan, setErrorSpan] = useState<ErrorSpan | null>(null)
+  const [errorSpan, setErrorSpan] = useState<SourceSpan | null>(null)
   const [history, setHistory] = useState<readonly HistoryEntry[]>([])
   const [trace, setTrace] = useState<DetailedEvaluationResult | null>(null)
   const [showSteps, setShowSteps] = useState(false)
@@ -159,7 +178,7 @@ function App() {
       return
     }
 
-    const evaluation = evaluateExpression(expression)
+    const evaluation = evaluateExpression(expression, true)
     if (!evaluation.Success) {
       setResult(null)
       setError(evaluation.Message)
@@ -169,20 +188,19 @@ function App() {
       return
     }
 
+    const { value } = evaluation.Result
     setError(null)
     setErrorSpan(null)
-    setResult(formatResult(evaluation.Result))
+    setResult(formatResult(value))
 
     const entry: HistoryEntry = {
       id: nextHistoryId.current,
       expression,
-      result: evaluation.Result
+      result: value
     }
     nextHistoryId.current += 1
     setHistory(previous => [entry, ...previous].slice(0, 12))
-
-    const traced = evaluateExpressionWithSteps(expression)
-    setTrace(traced.Success ? traced.Result : null)
+    setTrace(evaluation.Result)
 
     inputRef.current?.focus()
   }
@@ -224,15 +242,18 @@ function App() {
     }
   }
 
-  const rootName = trace?.treeSnapshot[0]?.name ?? ''
+  const rootName = trace?.brackets.find(bracket => bracket.depth === 0)?.name ?? ''
+  const bracketColors = trace ? colorForBrackets(trace.brackets) : new Map<string, string>()
+  const colorOf = (name: string): string => bracketColors.get(name) ?? ROOT_COLOR
   const bracketRows = trace
-    ? trace.treeSnapshot
-      .filter(node => node.depth > 0)
-      .map(node => {
-        const start = Math.max(0, Math.min(node.startIndex, trace.source.length))
-        const end = Math.max(start, Math.min(node.endIndex + 1, trace.source.length))
+    ? trace.brackets
+      .filter(bracket => bracket.depth > 0)
+      .map(bracket => {
+        const start = Math.max(0, Math.min(bracket.startIndex, trace.source.length))
+        const end = Math.max(start, Math.min(bracket.endIndex + 1, trace.source.length))
         return {
-          node,
+          bracket,
+          color: colorOf(bracket.name),
           prefix: trace.source.slice(0, start),
           fragment: trace.source.slice(start, end),
           suffix: trace.source.slice(end)
@@ -369,7 +390,7 @@ function App() {
             </button>
             <span className="utility-hint">
               {trace
-                ? `${trace.steps.length} small steps · ${trace.treeSnapshot.length} brackets`
+                ? `${trace.steps.length} small steps · ${trace.brackets.length} brackets`
                 : 'Evaluate to see the steps'}
             </span>
           </div>
@@ -381,7 +402,7 @@ function App() {
           aria-label="Explain Steps"
           aria-hidden={!showSteps}
         >
-          {trace && (
+          {showSteps && trace && (
             <div className="drawer-content">
               <div className="drawer-header">
                 <div>
@@ -411,19 +432,19 @@ function App() {
                   <p className="split-empty">No brackets to split in this expression.</p>
                 ) : (
                   <ul className="split-list">
-                    {bracketRows.map(({ node, prefix, fragment, suffix }) => (
-                      <li className="split-row" key={node.name}>
-                        <span className="split-alias" style={{ color: node.color }}>
-                          {node.name} · depth {node.depth}
+                    {bracketRows.map(({ bracket, color, prefix, fragment, suffix }) => (
+                      <li className="split-row" key={bracket.name}>
+                        <span className="split-alias" style={{ color }}>
+                          {bracket.name} · depth {bracket.depth}
                         </span>
                         <code className="split-expression">
                           {prefix}
                           <mark
                             className="split-fragment"
                             style={{
-                              backgroundColor: `${node.color}33`,
-                              borderBottomColor: node.color,
-                              color: node.color
+                              backgroundColor: `${color}33`,
+                              borderBottomColor: color,
+                              color
                             }}
                           >
                             {fragment}
@@ -439,21 +460,27 @@ function App() {
               <section className="breakdown-section">
                 <h3>Bracket breakdown</h3>
                 <ul className="breakdown-list">
-                  {trace.treeSnapshot.map(node => (
+                  {trace.brackets.map(bracket => (
                     <li
                       className="breakdown-item"
-                      key={node.name}
-                      style={{ borderLeftColor: node.color }}
+                      key={bracket.name}
+                      style={{ borderLeftColor: colorOf(bracket.name) }}
                     >
-                      <span className="breakdown-label" style={{ color: node.color }}>
-                        {node.label}
+                      <span className="breakdown-label" style={{ color: colorOf(bracket.name) }}>
+                        {bracket.depth === 0
+                          ? `Main (${bracket.name})`
+                          : `Brackets (${bracket.name})`}
                       </span>
-                      <code className="breakdown-expression">{node.expression}</code>
+                      <code className="breakdown-expression">
+                        {trace.rawExpressions[bracket.name] ?? ''}
+                      </code>
                       <span className="breakdown-equals">=</span>
-                      <strong className="breakdown-result">{formatResult(node.result)}</strong>
-                      {node.children.length > 0 && (
+                      <strong className="breakdown-result">
+                        {formatResult(bracket.result ?? 0)}
+                      </strong>
+                      {bracket.children.length > 0 && (
                         <span className="breakdown-children">
-                          splits into {node.children.join(', ')}
+                          splits into {bracket.children.toJSON().join(', ')}
                         </span>
                       )}
                     </li>
@@ -465,8 +492,7 @@ function App() {
                 <h3>Step by step</h3>
                 <ol className="explain-steps">
                   {trace.steps.map((step, index) => {
-                    const stepColor = trace.treeSnapshot.find(node => node.name === step.nodeName)
-                      ?.color ?? '#94a3b8'
+                    const stepColor = colorOf(step.nodeName)
                     return (
                       <li
                         className="explain-step"

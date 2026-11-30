@@ -4,7 +4,7 @@ import type { ValueToken } from "../core/Token"
 import type { HandlerDelegate } from "./models/HandlerDelegate"
 import type { FunctionValidatorDelegate } from "./models/FunctionValidatorDelegate"
 import type { OperatorsForPriorityConfiguration } from "./models/OperatorsForPriorityConfiguration"
-import { friendlyErrors, spanAt, spanForToken, tokenLabel } from "../errors/FriendlyErrors"
+import { friendlyErrors, spanAt, tokenLabel } from "../errors/FriendlyErrors"
 
 export type CalculationContext = Map<string, ValueToken<number>>
 
@@ -14,7 +14,8 @@ export type CalculationContext = Map<string, ValueToken<number>>
  * them is a single spliceByIterator per alias instead of an array scan.
  */
 export const getOperatorsForVariables = (
-  context: CalculationContext
+  context: CalculationContext,
+  source: string
 ): OperatorsForPriorityConfiguration | null => {
   if (context.size === 0) {
     return null
@@ -28,11 +29,11 @@ export const getOperatorsForVariables = (
     const token = operatorIterator.GetValue()
     const wordCheck = tokenTypes.WordTokenType.isInstance(token)
     if (!wordCheck.success) {
-      return Result.Fail(friendlyErrors.expectedNumber(), spanForToken(token))
+      return Result.Fail(friendlyErrors.expectedNumber(), token.span)
     }
 
     if (!context.has(wordCheck.result.value)) {
-      return Result.Fail(friendlyErrors.unknownSymbol(tokenLabel(token)), spanForToken(token))
+      return Result.Fail(friendlyErrors.unknownSymbol(tokenLabel(token, source)), token.span)
     }
 
     return Result.Success({
@@ -52,10 +53,10 @@ export const getOperatorsForVariables = (
     const wordCheck = tokenTypes.WordTokenType.isInstance(token)
     const value = wordCheck.success ? context.get(wordCheck.result.value) : undefined
     if (!wordCheck.success || !value) {
-      return Result.Fail(friendlyErrors.unknownSymbol(tokenLabel(token)), spanForToken(token))
+      return Result.Fail(friendlyErrors.unknownSymbol(tokenLabel(token, source)), token.span)
     }
 
-    const resultToken: ValueToken<number> = { ...value, fromString: String(value.value) }
+    const resultToken: ValueToken<number> = { ...value }
     list.spliceByIterator(
       prevalidationResult.operationStartIterator,
       prevalidationResult.operationLength,

@@ -54,8 +54,10 @@ export const specSymbolTokenType: TokenType<ValueToken<string>> = {
 
     return Result.Success({
       type: specSymbolTokenType,
-      initStringIndex: stringCollectionResult.absoluteStartIndex,
-      fromString: stringCollectionResult.tokenString,
+      span: {
+        start: stringCollectionResult.absoluteStartIndex,
+        length: stringCollectionResult.tokenString.length
+      },
       value: stringCollectionResult.tokenString
     })
   },

@@ -7,12 +7,12 @@ import {
   findNotIgnoredOperandToLeft,
   findNotIgnoredOperandToRight
 } from "./iteratorUtils"
-import { friendlyErrors, spanForToken, tokenLabel } from "../errors/FriendlyErrors"
+import { friendlyErrors, tokenLabel } from "../errors/FriendlyErrors"
 
 const isNumberTokenAt = (iterator: Bidirectionalterator<Token>): boolean =>
   !iterator.IsDeleted() && tokenTypes.NumberTokenType.isInstance(iterator.GetValue()).success
 
-const getOperatorSymbol = (token: Token): string => {
+const getOperatorSymbol = (token: Token, source: string): string => {
   for (const operatorType of [tokenTypes.WordTokenType, tokenTypes.SpecSymbolTokenType]) {
     const check = operatorType.isInstance(token)
     if (check.success) {
@@ -20,28 +20,29 @@ const getOperatorSymbol = (token: Token): string => {
     }
   }
 
-  return tokenLabel(token)
+  return tokenLabel(token, source)
 }
 
 export const validateUnarFunction: FunctionValidatorDelegate = (
-  _equation, operatorIterator, notIgnoredTokenCheckCallback
+  _equation, operatorIterator, notIgnoredTokenCheckCallback, source
 ) => {
   if (operatorIterator.IsDeleted()) {
     return Result.Fail(friendlyErrors.unusableOperation())
   }
 
   const operator = operatorIterator.GetValue()
-  const symbol = getOperatorSymbol(operator)
+  const symbol = getOperatorSymbol(operator, source)
 
   const rightOperand = findNotIgnoredOperandToRight(operatorIterator, notIgnoredTokenCheckCallback)
   if (!rightOperand) {
-    return Result.Fail(friendlyErrors.missingRightArgument(symbol, true), spanForToken(operator))
+    return Result.Fail(friendlyErrors.missingRightArgument(symbol, true), operator.span)
   }
 
   if (!isNumberTokenAt(rightOperand.iterator)) {
+    const rightToken = rightOperand.iterator.GetValue()
     return Result.Fail(
-      friendlyErrors.expectedNumberAfter(symbol, tokenLabel(rightOperand.iterator.GetValue())),
-      spanForToken(rightOperand.iterator.GetValue())
+      friendlyErrors.expectedNumberAfter(symbol, tokenLabel(rightToken, source)),
+      rightToken.span
     )
   }
 
@@ -53,10 +54,10 @@ export const validateUnarFunction: FunctionValidatorDelegate = (
 }
 
 export const validateUnarMinus: FunctionValidatorDelegate = (
-  equation, operatorIterator, notIgnoredTokenCheckCallback
+  equation, operatorIterator, notIgnoredTokenCheckCallback, source
 ) => {
   const rightArgumentValidationResult = validateUnarFunction(
-    equation, operatorIterator, notIgnoredTokenCheckCallback
+    equation, operatorIterator, notIgnoredTokenCheckCallback, source
   )
   if (!rightArgumentValidationResult.Success) {
     return rightArgumentValidationResult
@@ -66,7 +67,7 @@ export const validateUnarMinus: FunctionValidatorDelegate = (
   if (leftOperand && isNumberTokenAt(leftOperand.iterator)) {
     return Result.Fail(
       friendlyErrors.unusableMinus(),
-      spanForToken(leftOperand.iterator.GetValue())
+      leftOperand.iterator.GetValue().span
     )
   }
 
@@ -78,38 +79,38 @@ export const validateUnarMinus: FunctionValidatorDelegate = (
 }
 
 export const validateBinarOperation: FunctionValidatorDelegate = (
-  _equation, operatorIterator, notIgnoredTokenCheckCallback
+  _equation, operatorIterator, notIgnoredTokenCheckCallback, source
 ) => {
   if (operatorIterator.IsDeleted()) {
     return Result.Fail(friendlyErrors.unusableOperation())
   }
 
   const operator = operatorIterator.GetValue()
-  const symbol = getOperatorSymbol(operator)
+  const symbol = getOperatorSymbol(operator, source)
 
   const rightOperand = findNotIgnoredOperandToRight(operatorIterator, notIgnoredTokenCheckCallback)
   if (!rightOperand) {
-    return Result.Fail(friendlyErrors.missingRightArgument(symbol), spanForToken(operator))
+    return Result.Fail(friendlyErrors.missingRightArgument(symbol), operator.span)
   }
 
   const leftOperand = findNotIgnoredOperandToLeft(operatorIterator, notIgnoredTokenCheckCallback)
   if (!leftOperand) {
-    return Result.Fail(friendlyErrors.missingLeftArgument(symbol), spanForToken(operator))
+    return Result.Fail(friendlyErrors.missingLeftArgument(symbol), operator.span)
   }
 
   const leftToken = leftOperand.iterator.GetValue()
   if (!isNumberTokenAt(leftOperand.iterator)) {
     return Result.Fail(
-      friendlyErrors.expectedNumberBefore(symbol, tokenLabel(leftToken)),
-      spanForToken(leftToken)
+      friendlyErrors.expectedNumberBefore(symbol, tokenLabel(leftToken, source)),
+      leftToken.span
     )
   }
 
   const rightToken = rightOperand.iterator.GetValue()
   if (!isNumberTokenAt(rightOperand.iterator)) {
     return Result.Fail(
-      friendlyErrors.expectedNumberAfter(symbol, tokenLabel(rightToken)),
-      spanForToken(rightToken)
+      friendlyErrors.expectedNumberAfter(symbol, tokenLabel(rightToken, source)),
+      rightToken.span
     )
   }
 

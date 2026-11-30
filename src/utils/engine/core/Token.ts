@@ -1,11 +1,10 @@
 import { type TokenType } from "./TokenType"
+import { type SourceSpan } from "./Result"
 
 export interface Token {
   readonly type: TokenType,
-  readonly initStringIndex: number,
-  readonly fromString: string,
-  /** Original source characters for rewritten tokens (aliases use "(" not "@B"). */
-  readonly sourceSymbol?: string
+  /** Range of this token in the original expression (or the merged range of a collapse). */
+  readonly span: SourceSpan
 }
 
 export interface ValueToken<T> extends Token {
